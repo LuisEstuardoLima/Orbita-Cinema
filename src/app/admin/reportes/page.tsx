@@ -117,11 +117,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
             ))}
           </select>
         </div>
-        <div className="flex items-end gap-3">
-          <button type="submit" className="btn-primary">
+        <div className="flex min-w-0 flex-wrap items-end gap-3">
+          <button type="submit" className="btn-primary w-32">
             Consultar
           </button>
-          <Link href="/admin/reportes" className="btn-ghost">
+          <Link href="/admin/reportes" className="btn-ghost w-32">
             Limpiar
           </Link>
         </div>
