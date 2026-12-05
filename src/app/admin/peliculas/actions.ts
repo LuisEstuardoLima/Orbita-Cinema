@@ -6,15 +6,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { assertAdmin } from "@/lib/auth/guard";
 import { slugify } from "@/lib/slug";
 import { CLASIFICACIONES, GENEROS, normalizar } from "@/lib/cartelera";
+import { validarPoster } from "@/lib/seguridad/imagen";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
-
-const MAX_POSTER_BYTES = 4 * 1024 * 1024; // límite de cuerpo de una función en Vercel ≈ 4.5 MB
-const POSTER_TYPES: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
 
 const schema = z.object({
   titulo: z
@@ -98,13 +92,13 @@ export async function crearPelicula(formData: FormData): Promise<ActionResult> {
   let posterUrl: string | null = null;
   const poster = formData.get("poster");
   if (poster instanceof File && poster.size > 0) {
-    const ext = POSTER_TYPES[poster.type];
-    if (!ext) return { ok: false, error: "El póster debe ser JPG, PNG o WEBP." };
-    if (poster.size > MAX_POSTER_BYTES) return { ok: false, error: "El póster no puede pasar de 4 MB." };
-    posterPath = `${slug}-${Date.now()}.${ext}`;
+    // SEG-06: tamaño, firma real y que se pueda procesar como imagen (lib/seguridad/imagen.ts).
+    const validado = await validarPoster(poster);
+    if (!validado.ok) return { ok: false, error: validado.error };
+    posterPath = `${slug}-${Date.now()}.${validado.ext}`;
     const subida = await admin.storage
       .from("posters")
-      .upload(posterPath, poster, { contentType: poster.type, upsert: false });
+      .upload(posterPath, validado.bytes, { contentType: validado.tipo, upsert: false });
     if (subida.error) return { ok: false, error: `No se pudo subir el póster: ${subida.error.message}` };
     posterUrl = admin.storage.from("posters").getPublicUrl(posterPath).data.publicUrl;
   }
@@ -292,13 +286,13 @@ export async function actualizarPelicula(id: number, formData: FormData): Promis
   let posterNuevoUrl: string | null = null;
   const poster = formData.get("poster");
   if (poster instanceof File && poster.size > 0) {
-    const ext = POSTER_TYPES[poster.type];
-    if (!ext) return { ok: false, error: "El póster debe ser JPG, PNG o WEBP." };
-    if (poster.size > MAX_POSTER_BYTES) return { ok: false, error: "El póster no puede pasar de 4 MB." };
-    posterNuevoPath = `${actual.slug}-${Date.now()}.${ext}`;
+    // SEG-06: tamaño, firma real y que se pueda procesar como imagen (lib/seguridad/imagen.ts).
+    const validado = await validarPoster(poster);
+    if (!validado.ok) return { ok: false, error: validado.error };
+    posterNuevoPath = `${actual.slug}-${Date.now()}.${validado.ext}`;
     const subida = await admin.storage
       .from("posters")
-      .upload(posterNuevoPath, poster, { contentType: poster.type, upsert: false });
+      .upload(posterNuevoPath, validado.bytes, { contentType: validado.tipo, upsert: false });
     if (subida.error) return { ok: false, error: `No se pudo subir el póster: ${subida.error.message}` };
     posterNuevoUrl = admin.storage.from("posters").getPublicUrl(posterNuevoPath).data.publicUrl;
   }
