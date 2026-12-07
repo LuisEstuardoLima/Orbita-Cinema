@@ -1,30 +1,93 @@
 import "server-only";
+
 import { redirect } from "next/navigation";
+
 import type { Rol } from "@/lib/roles";
 import { getPerfilActual } from "@/lib/auth/perfil";
 import { puedeModificar } from "@/lib/permisos";
 
 /**
- * Segunda barrera (SCRUM-116): cada página del panel vuelve a verificar el rol en el servidor,
- * por si el middleware no se ejecuta. Mismo criterio que el middleware:
- * sin sesión -> /login; con sesión pero sin permiso -> /acceso-denegado.
- * Con AUTH_GUARD != "on" no valida nada (desarrollo sin login).
+ * SEG-01 · Segunda barrera de protección para páginas del servidor.
+ *
+ * Aunque el middleware ya controle el acceso, cada página protegida
+ * vuelve a verificar la sesión y el rol desde el servidor.
+ *
+ * Política FAIL-CLOSED:
+ * - si AUTH_GUARD está mal configurado -> acceso denegado;
+ * - si no existe sesión -> login;
+ * - si el rol no está permitido -> acceso denegado;
+ * - si los permisos no pueden comprobarse -> no se permite modificar.
  */
-export async function exigirRol(roles: readonly Rol[], ruta: string): Promise<void> {
-  if (process.env.AUTH_GUARD !== "on") return;
-  const perfil = await getPerfilActual();
-  if (!perfil) redirect(`/login?next=${encodeURIComponent(ruta)}`);
-  if (!roles.includes(perfil.rol)) redirect("/acceso-denegado");
+export async function exigirRol(
+  roles: readonly Rol[],
+  ruta: string,
+): Promise<void> {
+  /*
+   * SEG-01:
+   * antes se permitía continuar cuando AUTH_GUARD != "on".
+   * Ahora una configuración incorrecta cierra el acceso.
+   */
+  if (process.env.AUTH_GUARD !== "on") {
+    redirect("/acceso-denegado");
+  }
+
+  const perfil =
+    await getPerfilActual();
+
+  if (!perfil) {
+    redirect(
+      `/login?next=${encodeURIComponent(
+        ruta,
+      )}`,
+    );
+  }
+
+  if (!roles.includes(perfil.rol)) {
+    redirect("/acceso-denegado");
+  }
 }
 
 /**
- * ¿Debe la pantalla mostrarse en modo consulta (sin botones de crear/editar/baja)?
- * Verdadero si hay sesión y el rol puede ver el módulo pero no modificarlo (Colaborador en
- * Películas y Salas). Es solo la parte visual: las Server Actions son las que rechazan.
- * Con AUTH_GUARD != "on" (desarrollo sin login) nunca hay modo consulta.
+ * Determina si una pantalla debe mostrarse
+ * únicamente en modo consulta.
+ *
+ * Esta función solo controla la interfaz.
+ * Las operaciones del servidor vuelven a validar
+ * los permisos con assertAdmin / assertRol.
+ *
+ * Política FAIL-CLOSED:
+ * si no podemos demostrar permiso de escritura,
+ * elegimos el estado más restrictivo.
  */
-export async function esSoloLectura(ruta: string): Promise<boolean> {
-  if (process.env.AUTH_GUARD !== "on") return false;
-  const perfil = await getPerfilActual();
-  return !!perfil && !puedeModificar(perfil.rol, ruta);
+export async function esSoloLectura(
+  ruta: string,
+): Promise<boolean> {
+  /*
+   * Configuración incorrecta:
+   * nunca mostrar capacidades de modificación.
+   */
+  if (process.env.AUTH_GUARD !== "on") {
+    return true;
+  }
+
+  try {
+    const perfil =
+      await getPerfilActual();
+
+    if (!perfil) {
+      return true;
+    }
+
+    return !puedeModificar(
+      perfil.rol,
+      ruta,
+    );
+  } catch {
+    /*
+     * Fail-closed:
+     * cualquier fallo de comprobación
+     * activa solo lectura.
+     */
+    return true;
+  }
 }
